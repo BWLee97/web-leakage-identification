@@ -1,0 +1,538 @@
+<!-- index.html -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, user-scalable=no"
+    />
+    <title>Water Quantity Assessment and Leakage Identification System</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link
+      href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #f0f2f6;
+        padding: 24px 20px;
+        font-family: "Inter", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      .container {
+        max-width: 1800px;
+        margin: 0 auto;
+      }
+      .page-title {
+        font-size: 1.8rem;
+        font-weight: 600;
+        color: #1e2a3e;
+        border-left: 6px solid #2c7da0;
+        padding-left: 18px;
+        margin-bottom: 24px;
+      }
+      .top-bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 28px;
+        background: white;
+        padding: 12px 20px;
+        border-radius: 20px;
+      }
+      .view-buttons {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .view-btn {
+        background: #eef2f6;
+        border: none;
+        padding: 8px 24px;
+        border-radius: 40px;
+        font-weight: 500;
+        color: #2c3e50;
+        transition: 0.2s;
+      }
+      .view-btn.active {
+        background: #2c7da0;
+        color: white;
+        box-shadow: 0 2px 8px rgba(44, 125, 160, 0.3);
+      }
+      .community-selector {
+        background: white;
+        border: 1px solid #cfdee9;
+        border-radius: 32px;
+        padding: 8px 20px;
+        font-weight: 500;
+      }
+      .refresh-badge {
+        background: #e9ecef;
+        padding: 6px 16px;
+        border-radius: 32px;
+        font-size: 0.8rem;
+        color: #4a627a;
+      }
+      .data-card {
+        background: white;
+        border-radius: 24px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.03);
+        overflow-x: auto;
+        margin-bottom: 32px;
+      }
+      .monitor-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+      }
+      .monitor-table th {
+        background: #f8fafc;
+        color: #1e4663;
+        font-weight: 600;
+        padding: 16px 12px;
+        border-bottom: 2px solid #e2edf2;
+        text-align: center;
+        white-space: nowrap;
+      }
+      .monitor-table td {
+        padding: 20px 12px;
+        vertical-align: middle;
+        border-bottom: 1px solid #edf2f7;
+        text-align: center;
+      }
+      .chart-box {
+        width: 900px;
+        height: 200px;
+        min-width: 200px;
+        position: middle;
+      }
+      .llm-text {
+        width: 350px;
+        font-size: 1rem;
+        color: #2c3e50;
+        text-align: justify;
+        line-height: 1.5;
+        max-width: 400px;
+        word-break: break-word;
+      }
+      .leak-status {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: inline-block;
+        margin-right: 10px;
+        vertical-align: middle;
+      }
+      .status-normal {
+        background: #2ecc71;
+      }
+      .status-warning {
+        background: #f39c12;
+      }
+      .status-leak {
+        background: #e74c3c;
+      }
+      .status-text {
+        font-weight: 600;
+        font-size: 1rem;
+        vertical-align: middle;
+      }
+      .no-data-tip {
+        padding: 40px;
+        text-align: center;
+        color: #8ba0b5;
+      }
+      @media (max-width: 768px) {
+        .chart-box {
+          height: 160px;
+          min-width: 260px;
+        }
+        .monitor-table td,
+        .monitor-table th {
+          padding: 12px 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2 class="page-title">
+        Water Quantity Assessment and Leakage Identification System
+      </h2>
+      <div class="top-bar">
+        <div class="view-buttons" id="viewToggleGroup">
+          <button class="view-btn active" data-view="hourly">
+            📊 Hourly Monitoring
+          </button>
+          <button class="view-btn" data-view="daily">
+            📅 Daily Monitoring
+          </button>
+        </div>
+        <div style="display: flex; gap: 15px; align-items: center">
+          <select id="communitySelect" class="community-selector">
+            <option value="a">🏘️ Community A</option>
+            <option value="b">🏘️ Community B</option>
+          </select>
+          <div class="refresh-badge" id="refreshTime">⏱️ Loading...</div>
+        </div>
+      </div>
+      <div id="dynamicContent"></div>
+    </div>
+
+    <script>
+      const API_BASE = "http://localhost:3000/api";
+      let currentView = "hourly",
+        currentCommunity = "a",
+        autoRefreshInterval = null,
+        chartInstances = [];
+
+      function formatTime(timeStr) {
+        if (!timeStr) return "";
+        const d = new Date(timeStr);
+        return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${d.getMinutes().toString().padStart(2, "0")}`;
+      }
+      function formatDateOnly(timeStr) {
+        if (!timeStr) return "";
+        const d = new Date(timeStr);
+        return `${d.getMonth() + 1}/${d.getDate()}`;
+      }
+      function disposeCharts() {
+        chartInstances.forEach((c) => c && c.dispose && c.dispose());
+        chartInstances = [];
+      }
+      function handleResize() {
+        chartInstances.forEach((c) => c && c.resize && c.resize());
+      }
+
+      document
+        .getElementById("communitySelect")
+        .addEventListener("change", (e) => {
+          currentCommunity = e.target.value;
+          renderCurrentView();
+        });
+      document.querySelectorAll(".view-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document
+            .querySelectorAll(".view-btn")
+            .forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          currentView = btn.dataset.view;
+          renderCurrentView();
+        });
+      });
+
+      async function fetchFields(granularity, community) {
+        const res = await fetch(
+          `${API_BASE}/fields?granularity=${granularity}&community=${community}`,
+        );
+        if (!res.ok) throw new Error("Fields API failed");
+        return await res.json();
+      }
+      async function fetchHistory(granularity, community) {
+        const res = await fetch(
+          `${API_BASE}/history?granularity=${granularity}&community=${community}`,
+        );
+        if (!res.ok) throw new Error("History data API failed");
+        return await res.json();
+      }
+      async function fetchLeakage(granularity, community) {
+        const res = await fetch(
+          `${API_BASE}/leakage?granularity=${granularity}&community=${community}`,
+        );
+        if (!res.ok) throw new Error("Leakage API failed");
+        return await res.json();
+      }
+      async function fetchLLM(granularity, community) {
+        const res = await fetch(
+          `${API_BASE}/llm?granularity=${granularity}&community=${community}`,
+        );
+        if (!res.ok) throw new Error("LLM inference API failed");
+        return await res.json();
+      }
+
+      function createLineChart(
+        containerDom,
+        xAxisData,
+        seriesList,
+        yName = "Water Volume (m³)",
+        yMin = null,
+      ) {
+        if (!containerDom) return null;
+        containerDom.innerHTML =
+          '<div class="chart-canvas" style="width:100%;height:100%;"></div>';
+        const canvas = containerDom.querySelector(".chart-canvas");
+        const chart = echarts.init(canvas);
+        const option = {
+          tooltip: {
+            trigger: "axis",
+            valueFormatter: (value) =>
+              value !== undefined ? value.toFixed(2) + " m³" : "--",
+          },
+          grid: {
+            top: 18,
+            bottom: 20,
+            left: 45,
+            right: 20,
+            containLabel: true,
+          },
+          xAxis: {
+            type: "category",
+            data: xAxisData,
+            axisLabel: {
+              rotate: 0,
+              interval: Math.ceil(xAxisData.length / 8),
+              fontSize: 9,
+            },
+          },
+          yAxis: {
+            type: "value",
+            name: yName,
+            nameTextStyle: { fontSize: 10 },
+            min: yMin,
+          },
+          series: seriesList.map((s) => ({
+            name: s.name,
+            type: "line",
+            data: s.data,
+            smooth: true,
+            symbol: "none",
+            lineStyle: {
+              width: s.width || 2,
+              color: s.color,
+              type: s.type || "solid",
+            },
+            areaStyle: s.areaStyle || undefined,
+            connectNulls: true,
+          })),
+        };
+        chart.setOption(option);
+        chartInstances.push(chart);
+        return chart;
+      }
+
+      // 小时粒度监控：四列布局
+      async function renderHourlyView() {
+        const container = document.getElementById("dynamicContent");
+        container.innerHTML = `<div class="data-card"><table class="monitor-table"><thead><tr><th>Water Quantity</th><th>Historical Trend & Prediction Interval</th><th>MALI Inference</th><th>Anomaly Status</th></tr></thead><tbody id="hourlyTableBody"></tbody></table></div>`;
+        const tbody = document.getElementById("hourlyTableBody");
+        try {
+          const fields = await fetchFields("hourly", currentCommunity);
+          const historyData = await fetchHistory("hourly", currentCommunity);
+          const leakageMap = await fetchLeakage("hourly", currentCommunity);
+          const llmMap = await fetchLLM("hourly", currentCommunity);
+
+          if (!historyData.length) throw new Error("No historical data");
+          const timePoints = historyData.map((row) => formatTime(row.Time));
+
+          for (let fieldItem of fields) {
+            const field = fieldItem.field;
+            const row = document.createElement("tr");
+
+            // 第一列：水量名称
+            const nameTd = document.createElement("td");
+            nameTd.innerHTML = `<strong>${fieldItem.name}</strong>`;
+            row.appendChild(nameTd);
+
+            // 第二列：历史趋势与预测区间
+            const histTd = document.createElement("td");
+            const histDiv = document.createElement("div");
+            histDiv.className = "chart-box";
+            histTd.appendChild(histDiv);
+            row.appendChild(histTd);
+
+            // 第三列：LLM推理结果
+            const llmTd = document.createElement("td");
+            const llmText = document.createElement("div");
+            llmText.className = "llm-text";
+            llmText.textContent = llmMap[field] || "No data";
+            llmTd.appendChild(llmText);
+            row.appendChild(llmTd);
+
+            // 第四列：异常状态识别（0=正常绿，1=漏损红，2=异常黄）
+            const statusTd = document.createElement("td");
+            const statusVal = leakageMap[field] ?? 0;
+            let statusClass, statusLabel;
+            if (statusVal === 0) {
+              statusClass = "status-normal";
+              statusLabel = "Normal";
+            } else if (statusVal === 1) {
+              statusClass = "status-leak";
+              statusLabel = "Leakage";
+            } else {
+              statusClass = "status-warning";
+              statusLabel = "Anomaly";
+            }
+            statusTd.innerHTML = `<span class="leak-status ${statusClass}"></span><span class="status-text">${statusLabel}</span>`;
+            row.appendChild(statusTd);
+
+            tbody.appendChild(row);
+
+            // 渲染历史趋势图
+            const actualVals = historyData.map((d) => d[field] ?? 0);
+            const predLoVals = historyData.map((d) => d[`${field}_lo`] ?? 0);
+            const predHiVals = historyData.map((d) => d[`${field}_hi`] ?? 0);
+            const histSeries = [
+              {
+                name: "Pred Lower Bound",
+                data: predLoVals,
+                color: "#e67e22",
+                width: 1.5,
+                type: "dashed",
+              },
+              {
+                name: "Pred Upper Bound",
+                data: predHiVals,
+                color: "#e67e22",
+                width: 1.5,
+                type: "dashed",
+              },
+              {
+                name: "Actual Water",
+                data: actualVals,
+                color: "#2c7da0",
+                width: 2.5,
+                areaStyle: { opacity: 0.1, color: "#a4d1e8" },
+              },
+            ];
+            createLineChart(
+              histDiv,
+              timePoints,
+              histSeries,
+              "Water Volume (m³)",
+              0,
+            );
+          }
+        } catch (err) {
+          console.error(err);
+          tbody.innerHTML = `<tr><td colspan="4" class="text-danger">Data loading failed: ${err.message}</td></tr>`;
+        }
+      }
+
+      // 日粒度监控：四列布局
+      async function renderDailyView() {
+        const container = document.getElementById("dynamicContent");
+        container.innerHTML = `<div class="data-card"><table class="monitor-table"><thead><tr><th>Water Quantity</th><th>Historical Trend & Prediction Interval</th><th>MALI Inference</th><th>Anomaly Status</th></tr></thead><tbody id="dailyTableBody"></tbody></table></div>`;
+        const tbody = document.getElementById("dailyTableBody");
+        try {
+          const fields = await fetchFields("daily", currentCommunity);
+          const historyData = await fetchHistory("daily", currentCommunity);
+          const leakageMap = await fetchLeakage("daily", currentCommunity);
+          const llmMap = await fetchLLM("daily", currentCommunity);
+
+          if (!historyData.length) throw new Error("No daily historical data");
+          const timePoints = historyData.map((row) => formatDateOnly(row.Time));
+
+          for (let fieldItem of fields) {
+            const field = fieldItem.field;
+            const tr = document.createElement("tr");
+
+            // 第一列：水量名称
+            const nameTd = document.createElement("td");
+            nameTd.innerHTML = `<strong>${fieldItem.name}</strong>`;
+            tr.appendChild(nameTd);
+
+            // 第二列：历史趋势与预测区间
+            const histTd = document.createElement("td");
+            const histDiv = document.createElement("div");
+            histDiv.className = "chart-box";
+            histTd.appendChild(histDiv);
+            tr.appendChild(histTd);
+
+            // 第三列：LLM推理结果
+            const llmTd = document.createElement("td");
+            const llmText = document.createElement("div");
+            llmText.className = "llm-text";
+            llmText.textContent = llmMap[field] || "No data";
+            llmTd.appendChild(llmText);
+            tr.appendChild(llmTd);
+
+            // 第四列：异常状态识别
+            const statusTd = document.createElement("td");
+            const statusVal = leakageMap[field] ?? 0;
+            let statusClass, statusLabel;
+            if (statusVal === 0) {
+              statusClass = "status-normal";
+              statusLabel = "Normal";
+            } else if (statusVal === 1) {
+              statusClass = "status-leak";
+              statusLabel = "Leakage";
+            } else {
+              statusClass = "status-warning";
+              statusLabel = "Anomaly";
+            }
+            statusTd.innerHTML = `<span class="leak-status ${statusClass}"></span><span class="status-text">${statusLabel}</span>`;
+            tr.appendChild(statusTd);
+
+            tbody.appendChild(tr);
+
+            // 渲染历史趋势图
+            const actualVals = historyData.map((d) => d[field] ?? 0);
+            const loVals = historyData.map((d) => d[`${field}_lo`] ?? 0);
+            const hiVals = historyData.map((d) => d[`${field}_hi`] ?? 0);
+            const series = [
+              {
+                name: "Pred Lower Bound",
+                data: loVals,
+                color: "#e67e22",
+                width: 1.5,
+                type: "dashed",
+              },
+              {
+                name: "Pred Upper Bound",
+                data: hiVals,
+                color: "#e67e22",
+                width: 1.5,
+                type: "dashed",
+              },
+              {
+                name: "Actual Water",
+                data: actualVals,
+                color: "#2c7da0",
+                width: 2.5,
+              },
+            ];
+            createLineChart(
+              histDiv,
+              timePoints,
+              series,
+              "Water Volume (m³)",
+              null,
+            );
+          }
+        } catch (err) {
+          console.error(err);
+          tbody.innerHTML = `<tr><td colspan="4" class="text-danger">Daily view loading failed: ${err.message}</td></tr>`;
+        }
+      }
+
+      async function renderCurrentView() {
+        const refreshSpan = document.getElementById("refreshTime");
+        refreshSpan.innerHTML = "⏳ Loading...";
+        disposeCharts();
+        try {
+          if (currentView === "hourly") await renderHourlyView();
+          else if (currentView === "daily") await renderDailyView();
+          refreshSpan.innerHTML = `🕒 Last Update: ${new Date().toLocaleString()}`;
+        } catch (err) {
+          refreshSpan.innerHTML =
+            "❌ Data loading error. Please check service.";
+        }
+        window.dispatchEvent(new Event("resize"));
+      }
+
+      if (autoRefreshInterval) clearInterval(autoRefreshInterval);
+      autoRefreshInterval = setInterval(renderCurrentView, 60000);
+      window.addEventListener("resize", handleResize);
+      window.onload = renderCurrentView;
+    </script>
+  </body>
+</html>
